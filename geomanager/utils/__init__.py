@@ -82,3 +82,62 @@ def round_to_precision(precision=None):
         return round(n * multiplier) / multiplier
 
     return inner
+
+
+# Size of the palette generated for custom raster style colors.
+# large_image's "discrete" scheme spreads a palette evenly between the style's min and max,
+# and picks a color with floor((value - min) / (max - min) * len(palette)).
+# See large_image.tilesource.base.TileSource._applyStyle
+STEP_PALETTE_SIZE = 256
+
+# Small nudge (in palette slots) so that a value sitting exactly on a threshold keeps its slot
+# even if the renderer's arithmetic (e.g. float32 rasters) rounds slightly differently from ours.
+_PALETTE_INDEX_TOLERANCE = 1e-6
+
+
+def palette_index_for_value(value, min_value, max_value, size=STEP_PALETTE_SIZE):
+    """
+    Return the palette index that large_image's "discrete" scheme will use for a value.
+
+    Args:
+        value: The data value.
+        min_value: The style's minimum value.
+        max_value: The style's maximum value.
+        size: Number of colors in the palette.
+
+    Returns:
+        The palette index, clamped to the range [0, size - 1], as the renderer does.
+    """
+    delta = max_value - min_value if max_value != min_value else 1
+    index = math.floor((value - min_value) / delta * size + _PALETTE_INDEX_TOLERANCE)
+    return min(max(index, 0), size - 1)
+
+
+def build_step_palette(min_value, max_value, thresholds, rest_color, size=STEP_PALETTE_SIZE):
+    """
+    Build a palette for large_image's "discrete" scheme from threshold/color pairs.
+
+    Each color is assigned to values less than or equal to its threshold, and greater than the
+    previous threshold. Values above the last threshold get the rest color.
+
+    Args:
+        min_value: The style's minimum value.
+        max_value: The style's maximum value.
+        thresholds: Iterable of (threshold, color) pairs.
+        rest_color: Color for values above the last threshold.
+        size: Number of colors in the palette.
+
+    Returns:
+        A list of `size` colors.
+    """
+    slots = [
+        (palette_index_for_value(threshold, min_value, max_value, size), color)
+        for threshold, color in sorted(thresholds, key=lambda item: item[0])
+    ]
+
+    palette = []
+    for index in range(size):
+        color = next((slot_color for slot, slot_color in slots if index <= slot), rest_color)
+        palette.append(color)
+
+    return palette
