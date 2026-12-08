@@ -10,7 +10,7 @@ from wagtail_color_panel.edit_handlers import NativeColorPanel
 from wagtail_color_panel.fields import ColorField
 
 from geomanager.forms import RasterStyleModelForm
-from geomanager.utils import significant_digits, round_to_precision
+from geomanager.utils import significant_digits, round_to_precision, build_step_palette
 from geomanager.widgets import RasterStyleWidget
 
 
@@ -87,18 +87,6 @@ class RasterStyle(TimeStampedModel, ClusterableModel):
         return max_value
     
     @property
-    def scale_value(self):
-        return 254 / (self.max_value - self.min_value)
-    
-    @property
-    def offset_value(self):
-        return -self.min_value
-    
-    @property
-    def clip_value(self):
-        return self.max_value + self.offset_value
-    
-    @property
     def palette_legend_values(self):
         if self.use_custom_colors:
             return None
@@ -160,46 +148,8 @@ class RasterStyle(TimeStampedModel, ClusterableModel):
         return values
     
     def get_custom_palette(self):
-        colors = []
-        for i in range(256):
-            color = self.get_color_for_index(i)
-            colors.append(color)
-        
-        return colors
-    
-    def get_color_for_index(self, index_value):
-        values = self.get_custom_color_values()
-        
-        for value in values:
-            max_value = value["max_value"] + self.offset_value
-            
-            if max_value > self.clip_value:
-                max_value = self.clip_value
-            
-            if max_value < 0:
-                max_value = 0
-            
-            max_value = self.scale_value * max_value
-            
-            if value["min_value"] is None:
-                if index_value <= max_value:
-                    return values[0]["color"]
-            
-            if value["min_value"] is not None:
-                min_value = value["min_value"] + self.offset_value
-                
-                if min_value > self.clip_value:
-                    min_value = self.clip_value
-                
-                if min_value < 0:
-                    min_value = 0
-                
-                min_value = self.scale_value * min_value
-                
-                if min_value < index_value <= max_value:
-                    return value["color"]
-        
-        return self.custom_color_for_rest
+        thresholds = [(c_value.threshold, c_value.color) for c_value in self.color_values.order_by('threshold')]
+        return build_step_palette(self.min, self.max, thresholds, self.custom_color_for_rest)
     
     def get_style_as_json(self):
         palette = self.get_palette_list()
